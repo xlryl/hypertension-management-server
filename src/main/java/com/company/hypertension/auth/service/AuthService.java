@@ -9,6 +9,8 @@ import com.company.hypertension.auth.entity.SysUser;
 import com.company.hypertension.auth.mapper.SysUserMapper;
 import com.company.hypertension.common.BusinessException;
 import com.company.hypertension.security.JwtTokenProvider;
+import com.company.hypertension.security.RequestPacketContext;
+import com.company.hypertension.security.SessionKeyRegistry;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -20,11 +22,16 @@ public class AuthService {
     private final SysUserMapper sysUserMapper;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
+    private final SessionKeyRegistry sessionKeyRegistry;
 
-    public AuthService(SysUserMapper sysUserMapper, PasswordEncoder passwordEncoder, JwtTokenProvider jwtTokenProvider) {
+    public AuthService(SysUserMapper sysUserMapper,
+                       PasswordEncoder passwordEncoder,
+                       JwtTokenProvider jwtTokenProvider,
+                       SessionKeyRegistry sessionKeyRegistry) {
         this.sysUserMapper = sysUserMapper;
         this.passwordEncoder = passwordEncoder;
         this.jwtTokenProvider = jwtTokenProvider;
+        this.sessionKeyRegistry = sessionKeyRegistry;
     }
 
     public AuthResponse register(RegisterRequest request) {
@@ -70,6 +77,10 @@ public class AuthService {
 
     private AuthResponse buildAuthResponse(SysUser user) {
         String token = jwtTokenProvider.generateToken(user.getId(), user.getUsername());
+        String sessionKey = RequestPacketContext.getSessionKey();
+        if (sessionKey != null && !sessionKey.isBlank()) {
+            sessionKeyRegistry.bind(token, sessionKey);
+        }
         AuthResponse response = new AuthResponse();
         response.setToken(token);
         response.setTokenType("Bearer");

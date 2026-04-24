@@ -2,6 +2,7 @@ package com.company.hypertension.config;
 
 import com.company.hypertension.common.ApiResponse;
 import com.company.hypertension.security.JwtAuthenticationFilter;
+import com.company.hypertension.security.PacketDecryptionFilter;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
@@ -26,7 +27,21 @@ public class SecurityConfig {
     }
 
     @Bean
+    public PacketDecryptionFilter packetDecryptionFilter(ObjectMapper objectMapper,
+                                                         com.company.hypertension.security.PacketCryptoService packetCryptoService,
+                                                         com.company.hypertension.security.SessionKeyRegistry sessionKeyRegistry) {
+        return new PacketDecryptionFilter(objectMapper, packetCryptoService, sessionKeyRegistry);
+    }
+
+    @Bean
+    public JwtAuthenticationFilter jwtAuthenticationFilter(com.company.hypertension.security.JwtTokenProvider jwtTokenProvider,
+                                                           ObjectMapper objectMapper) {
+        return new JwtAuthenticationFilter(jwtTokenProvider, objectMapper);
+    }
+
+    @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
+                                                   PacketDecryptionFilter packetDecryptionFilter,
                                                    JwtAuthenticationFilter jwtAuthenticationFilter,
                                                    ObjectMapper objectMapper) throws Exception {
         return http
@@ -34,7 +49,7 @@ public class SecurityConfig {
                 .cors(Customizer.withDefaults())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/auth/login", "/auth/register", "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**", "/webjars/**", "/h2-console/**").permitAll()
+                        .requestMatchers("/auth/login", "/auth/register", "/auth/packet-public-key", "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**", "/webjars/**", "/h2-console/**").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex.authenticationEntryPoint((request, response, authException) -> {
                     response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
@@ -43,6 +58,7 @@ public class SecurityConfig {
                     objectMapper.writeValue(response.getWriter(), ApiResponse.fail(401, "未登录或登录已失效"));
                 }))
                 .headers(headers -> headers.frameOptions(frame -> frame.sameOrigin()))
+                .addFilterBefore(packetDecryptionFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();
     }
