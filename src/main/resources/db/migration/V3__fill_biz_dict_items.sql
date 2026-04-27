@@ -207,5 +207,4 @@ INSERT INTO `sys_biz_dict_item` (`dict_key`, `item_label`, `item_name`, `item_va
 ('planConditionOtherDiseaseList', NULL, '甲亢', 'comp_hyperthyroid', 3, 1),
 ('planConditionOtherDiseaseList', NULL, 'SLE', 'comp_sle', 4, 1),
 ('planConditionOtherDiseaseList', NULL, '系统性硬化症', 'comp_scleroderma', 5, 1),
-('planConditionOtherDiseaseList', NULL, '药物引起的高血压', 'comp_drug_induced', 6, 1),
-('planConditionElderlyList', NULL, '老年人(>80岁)', 'elderly', 1, 1);
+('planConditionOtherDiseaseList', NULL, '药物引起的高血压', 'comp_drug_induced', 6, 1);

@@ -24,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 public class PacketDecryptionFilter extends OncePerRequestFilter {
 
     private static final String ENCRYPTED_HEADER = "X-Encrypted";
+    private static final String ENCRYPT_RESPONSE_HEADER = "X-Encrypt-Response";
 
     private final ObjectMapper objectMapper;
     private final PacketCryptoService packetCryptoService;
@@ -41,6 +42,18 @@ public class PacketDecryptionFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
         try {
+            boolean encryptResponseRequested = "1".equals(request.getHeader(ENCRYPT_RESPONSE_HEADER));
+            if (encryptResponseRequested) {
+                String authHeader = request.getHeader(HttpHeaders.AUTHORIZATION);
+                if (authHeader != null && authHeader.startsWith("Bearer ")) {
+                    String sessionKey = sessionKeyRegistry.get(authHeader.substring(7));
+                    if (sessionKey != null && !sessionKey.isBlank()) {
+                        RequestPacketContext.setSessionKey(sessionKey);
+                        RequestPacketContext.markEncryptedResponse(true);
+                    }
+                }
+            }
+
             if (!"1".equals(request.getHeader(ENCRYPTED_HEADER))) {
                 filterChain.doFilter(request, response);
                 return;

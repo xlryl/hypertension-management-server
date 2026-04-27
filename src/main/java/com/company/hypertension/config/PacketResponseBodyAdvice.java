@@ -33,7 +33,7 @@ public class PacketResponseBodyAdvice implements ResponseBodyAdvice<Object> {
                                   Class<? extends HttpMessageConverter<?>> selectedConverterType,
                                   ServerHttpRequest request,
                                   ServerHttpResponse response) {
-        if (!RequestPacketContext.isEncryptedRequest()) {
+        if (!RequestPacketContext.shouldEncryptResponse()) {
             return body;
         }
         String sessionKey = RequestPacketContext.getSessionKey();
