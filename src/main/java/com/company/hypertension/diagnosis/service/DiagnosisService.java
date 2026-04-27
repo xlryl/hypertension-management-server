@@ -3,6 +3,7 @@ package com.company.hypertension.diagnosis.service;
 import com.company.hypertension.common.BusinessException;
 import com.company.hypertension.diagnosis.dto.DiagnosisSubmitRequest;
 import com.company.hypertension.diagnosis.dto.DiagnosisSubmitResponse;
+import com.company.hypertension.diagnosis.service.DiagnosisRecordService;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -12,16 +13,24 @@ import java.util.Map;
 @Service
 public class DiagnosisService {
 
+    private final DiagnosisRecordService diagnosisRecordService;
+
+    public DiagnosisService(DiagnosisRecordService diagnosisRecordService) {
+        this.diagnosisRecordService = diagnosisRecordService;
+    }
+
     public DiagnosisSubmitResponse submit(DiagnosisSubmitRequest request) {
         if (request == null || request.moduleCode() == null || request.moduleCode().isBlank()) {
             throw new BusinessException(400, "缺少模块编码");
         }
-        return switch (request.moduleCode()) {
+        DiagnosisSubmitResponse response = switch (request.moduleCode()) {
             case "preliminaryDiagnosis" -> buildPreliminaryDiagnosisResult(request.formData());
             case "cardiovascularRisk" -> buildCardiovascularRiskResult(request.formData());
             case "objectivesAndMedication" -> buildObjectivesAndMedicationResult(request.formData());
             default -> throw new BusinessException(400, "当前模块暂未支持");
         };
+        diagnosisRecordService.saveRecord(request, response);
+        return response;
     }
 
     private DiagnosisSubmitResponse buildPreliminaryDiagnosisResult(Map<String, Object> formData) {
