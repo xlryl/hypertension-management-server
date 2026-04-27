@@ -16,10 +16,11 @@ public class DiagnosisService {
         if (request == null || request.moduleCode() == null || request.moduleCode().isBlank()) {
             throw new BusinessException(400, "缺少模块编码");
         }
-        if (!"preliminaryDiagnosis".equals(request.moduleCode())) {
-            throw new BusinessException(400, "当前仅支持高血压初步诊断模块");
-        }
-        return buildPreliminaryDiagnosisResult(request.formData());
+        return switch (request.moduleCode()) {
+            case "preliminaryDiagnosis" -> buildPreliminaryDiagnosisResult(request.formData());
+            case "cardiovascularRisk" -> buildCardiovascularRiskResult(request.formData());
+            default -> throw new BusinessException(400, "当前模块暂未支持");
+        };
     }
 
     private DiagnosisSubmitResponse buildPreliminaryDiagnosisResult(Map<String, Object> formData) {
@@ -85,8 +86,198 @@ public class DiagnosisService {
                         "国家心血管病中心. 国家基层高血压防治管理指南(2020版). 中国循环杂志, 2021.",
                         "中国血脂管理指南修订联合专家委员会. 中国血脂管理指南(2023年).",
                         "中华医学会心血管病学分会. 中国心力衰竭诊断和治疗指南(2024年)."
-                )
+                ),
+                null,
+                null,
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of()
         );
+    }
+
+    private DiagnosisSubmitResponse buildCardiovascularRiskResult(Map<String, Object> formData) {
+        int age = toInt(formData, "age");
+        String gender = toString(formData, "genderLabel", toString(formData, "gender", ""));
+        int sbp = toInt(formData, "sbp");
+        int dbp = toInt(formData, "dbp");
+        if (sbp <= 0 || dbp <= 0) {
+            throw new BusinessException(400, "请完善血压信息");
+        }
+
+        int bpGradeNum = determineBpGradeNum(sbp, dbp);
+        String bpGradeText = buildCvdBpGradeText(sbp, dbp, bpGradeNum);
+
+        List<String> rfList = new ArrayList<>();
+        if (bpGradeNum > 0) rfList.add("高血压" + bpGradeNum + "级");
+        if (hasCvdAgeRisk(formData, age, gender)) rfList.add("年龄");
+        if (hasAnySelection(formData, "rf2")) rfList.add("吸烟/被动吸烟");
+        Double fbg = toNullableDouble(formData, "fbg");
+        Double ppg = toNullableDouble(formData, "ppg");
+        if (hasAnySelection(formData, "rf3") || inRange(fbg, 6.1, 6.9) || inRange(ppg, 7.8, 11.0)) rfList.add("糖耐量受损/空腹血糖异常");
+        Double tc = toNullableDouble(formData, "tc");
+        Double ldl = toNullableDouble(formData, "ldl");
+        Double hdl = toNullableDouble(formData, "hdl");
+        if ((tc != null && tc >= 5.2) || (ldl != null && ldl >= 3.4) || (hdl != null && hdl < 1.0)) rfList.add("血脂异常");
+        if (hasAnySelection(formData, "rf4")) rfList.add("早发CVD家族史(<50岁)");
+        Double waist = toNullableDouble(formData, "waist");
+        Double bmi = toNullableDouble(formData, "bmi");
+        if (("男".equals(gender) && waist != null && waist >= 90) || ("女".equals(gender) && waist != null && waist >= 85) || (bmi != null && bmi >= 28)) rfList.add("腹型肥胖/肥胖");
+        Double hcy = toNullableDouble(formData, "hcy");
+        if (hasAnySelection(formData, "rf5") || (hcy != null && hcy >= 15)) rfList.add("高同型半胱氨酸血症");
+        Double ua = toNullableDouble(formData, "ua");
+        if (("男".equals(gender) && ua != null && ua >= 420) || ("女".equals(gender) && ua != null && ua >= 360)) rfList.add("高尿酸血症");
+        Integer hr = toNullableInt(formData, "hr");
+        if (hr != null && hr >= 80) rfList.add("心率增快(≥80次/min)");
+        int rfCount = rfList.size();
+
+        List<String> todList = new ArrayList<>();
+        if (hasAnySelection(formData, "tod")) todList.add("左室肥厚");
+        Double imt = toNullableDouble(formData, "imt");
+        if (hasAnySelection(formData, "tod2") || (imt != null && imt >= 0.9)) todList.add("颈动脉IMT≥0.9mm/斑块");
+        if (hasAnySelection(formData, "tod3")) todList.add("动脉僵硬度↑");
+        Double abi = toNullableDouble(formData, "abi");
+        if (abi != null && abi < 0.9) todList.add("ABI<0.9");
+        Double egfr = toNullableDouble(formData, "egfr");
+        Double cr = toNullableDouble(formData, "cr");
+        if (inRange(egfr, 30, 59)
+                || ("男".equals(gender) && inRange(cr, 115, 133))
+                || ("女".equals(gender) && inRange(cr, 107, 124))) {
+            todList.add("eGFR 30-59或肌酐轻度↑");
+        }
+        Double uacr = toNullableDouble(formData, "uacr");
+        if (inRange(uacr, 30, 300)) todList.add("微量白蛋白尿");
+        boolean hasTod = !todList.isEmpty();
+
+        List<String> compList = new ArrayList<>();
+        if (hasAnySelection(formData, "comp")) compList.add("脑血管疾病");
+        if (hasAnySelection(formData, "comp2")) compList.add("心脏疾病");
+        if (hasAnySelection(formData, "comp3")) compList.add("肾脏疾病");
+        if (hasAnySelection(formData, "comp4")) compList.add("外周血管病");
+        if (hasAnySelection(formData, "comp5")) compList.add("视网膜病变");
+        boolean hasDm = hasAnySelection(formData, "comp6");
+        if (hasDm) compList.add("糖尿病");
+        boolean hasCvd = !compList.isEmpty() && !(compList.size() == 1 && compList.contains("糖尿病"));
+
+        String level;
+        String desc;
+        List<String> logic = new ArrayList<>();
+        if (hasCvd) {
+            level = "极高危";
+            desc = "10年心血管事件风险 >20%";
+            logic.add("存在临床并发症(脑血管病/心脏病/肾脏病/外周血管病/严重视网膜病变)");
+        } else if (hasDm || bpGradeNum == 3 || (hasTod && bpGradeNum >= 2) || (rfCount >= 3 && bpGradeNum >= 1)) {
+            level = "高危";
+            desc = "10年心血管事件风险 10-20%";
+            if (hasDm) logic.add("合并糖尿病");
+            if (bpGradeNum == 3) logic.add("3级高血压");
+            if (hasTod && bpGradeNum >= 2) logic.add("2-3级高血压+靶器官损害");
+            if (rfCount >= 3 && bpGradeNum >= 1) logic.add("1-3级高血压+≥3个危险因素");
+        } else if (hasTod || (bpGradeNum == 2 && rfCount == 0) || (bpGradeNum == 1 && rfCount >= 1)) {
+            level = "中危";
+            desc = "10年心血管事件风险 5-10%";
+            if (hasTod) logic.add("存在靶器官损害");
+            if (bpGradeNum == 2 && rfCount == 0) logic.add("2级高血压无其他危险因素");
+            if (bpGradeNum == 1 && rfCount >= 1) logic.add("1级高血压+1-2个危险因素");
+        } else {
+            level = "低危";
+            desc = "10年心血管事件风险 <5%";
+            logic.add("1级高血压且无其他危险因素/靶器官损害/并发症");
+        }
+
+        return new DiagnosisSubmitResponse(
+                "心血管风险分层结果",
+                "依据表9 影响高血压患者心血管预后的重要因素",
+                level,
+                desc,
+                buildCvdTodItems(todList),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(
+                        "中国高血压防治指南修订委员会. 中国高血压防治指南(2024年修订版).",
+                        "国家心血管病中心. 国家基层高血压防治管理指南(2020版)."
+                ),
+                bpGradeText,
+                rfCount,
+                buildTagItems(rfList, "orange", "无显著危险因素", "green"),
+                buildTagItems(compList, "red", "无临床并发症", "green"),
+                logic,
+                buildCvdManagement(level)
+        );
+    }
+
+    private String buildCvdBpGradeText(int sbp, int dbp, int bpGradeNum) {
+        return switch (bpGradeNum) {
+            case 3 -> sbp + "/" + dbp + " mmHg - 高血压3级";
+            case 2 -> sbp + "/" + dbp + " mmHg - 高血压2级";
+            case 1 -> sbp + "/" + dbp + " mmHg - 高血压1级";
+            default -> sbp + "/" + dbp + " mmHg - 血压正常或正常高值";
+        };
+    }
+
+    private boolean hasCvdAgeRisk(Map<String, Object> formData, int age, String gender) {
+        return hasAnySelection(formData, "rf")
+                || ("男".equals(gender) && age > 55)
+                || ("女".equals(gender) && age > 65);
+    }
+
+    private List<DiagnosisSubmitResponse.TodItem> buildCvdTodItems(List<String> todList) {
+        if (todList.isEmpty()) {
+            return List.of(new DiagnosisSubmitResponse.TodItem("🫀", "靶器官", "normal", "无靶器官损害"));
+        }
+        List<DiagnosisSubmitResponse.TodItem> items = new ArrayList<>();
+        for (String item : todList) {
+            items.add(new DiagnosisSubmitResponse.TodItem("🫀", "靶器官", "abnormal", item));
+        }
+        return items;
+    }
+
+    private List<List<String>> buildCvdManagement(String level) {
+        List<List<String>> management = new ArrayList<>();
+        if ("极高危".equals(level)) {
+            management.add(List.of("血压目标", "<130/80 mmHg"));
+            management.add(List.of("药物治疗", "立即启动，优先联合用药"));
+            management.add(List.of("随访", "未达标每2周，达标后每1-3月"));
+            management.add(List.of("转诊", "建议上级医院综合治疗"));
+        } else if ("高危".equals(level)) {
+            management.add(List.of("血压目标", "<130/80 mmHg"));
+            management.add(List.of("药物治疗", "立即或短期观察后启动"));
+            management.add(List.of("随访", "未达标每2周，达标后每1-3月"));
+            management.add(List.of("生活方式", "强化干预+药物治疗"));
+        } else if ("中危".equals(level)) {
+            management.add(List.of("血压目标", "<140/90 mmHg"));
+            management.add(List.of("药物治疗", "观察1-3月后考虑"));
+            management.add(List.of("随访", "每月随访"));
+            management.add(List.of("生活方式", "强化生活方式干预"));
+        } else {
+            management.add(List.of("血压目标", "<140/90 mmHg"));
+            management.add(List.of("干预", "生活方式干预为主"));
+            management.add(List.of("随访", "每3-6月"));
+            management.add(List.of("监测", "定期监测血压和危险因素"));
+        }
+        return management;
+    }
+
+    private List<DiagnosisSubmitResponse.TagItem> buildTagItems(List<String> items, String tagType, String emptyText, String emptyType) {
+        if (items == null || items.isEmpty()) {
+            return List.of(new DiagnosisSubmitResponse.TagItem(emptyText, emptyType));
+        }
+        List<DiagnosisSubmitResponse.TagItem> result = new ArrayList<>();
+        for (String item : items) {
+            result.add(new DiagnosisSubmitResponse.TagItem(item, tagType));
+        }
+        return result;
+    }
+
+    private boolean hasAnySelection(Map<String, Object> formData, String key) {
+        return !toStringList(formData, key).isEmpty();
+    }
+
+    private boolean inRange(Double value, double min, double max) {
+        return value != null && value >= min && value <= max;
     }
 
     private int determineBpGradeNum(int sbp, int dbp) {

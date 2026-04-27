@@ -13,11 +13,20 @@ public record DiagnosisSubmitResponse(
         List<DrugRecommendation> drugs,
         List<String> followup,
         List<String> referral,
-        List<String> references
+        List<String> references,
+        String bpGradeText,
+        Integer riskFactorCount,
+        List<TagItem> riskFactorTags,
+        List<TagItem> complicationTags,
+        List<String> logicList,
+        List<List<String>> managementAdvice
 ) {
     public record TodItem(String organ, String label, String status, String text) {
     }
 
     public record DrugRecommendation(String cls, String ex, String ind, String ref) {
+    }
+
+    public record TagItem(String text, String type) {
     }
 }
