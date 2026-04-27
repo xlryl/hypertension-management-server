@@ -19,7 +19,14 @@ public record DiagnosisSubmitResponse(
         List<TagItem> riskFactorTags,
         List<TagItem> complicationTags,
         List<String> logicList,
-        List<List<String>> managementAdvice
+        List<List<String>> managementAdvice,
+        String patientSummary,
+        String officeBpText,
+        String targetValueText,
+        List<TagItem> diseaseTags,
+        List<String> planList,
+        List<String> warningList,
+        List<String> noteList
 ) {
     public record TodItem(String organ, String label, String status, String text) {
     }

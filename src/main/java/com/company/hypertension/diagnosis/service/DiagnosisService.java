@@ -19,6 +19,7 @@ public class DiagnosisService {
         return switch (request.moduleCode()) {
             case "preliminaryDiagnosis" -> buildPreliminaryDiagnosisResult(request.formData());
             case "cardiovascularRisk" -> buildCardiovascularRiskResult(request.formData());
+            case "objectivesAndMedication" -> buildObjectivesAndMedicationResult(request.formData());
             default -> throw new BusinessException(400, "当前模块暂未支持");
         };
     }
@@ -87,6 +88,13 @@ public class DiagnosisService {
                         "中国血脂管理指南修订联合专家委员会. 中国血脂管理指南(2023年).",
                         "中华医学会心血管病学分会. 中国心力衰竭诊断和治疗指南(2024年)."
                 ),
+                null,
+                null,
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                null,
                 null,
                 null,
                 List.of(),
@@ -205,7 +213,14 @@ public class DiagnosisService {
                 buildTagItems(rfList, "orange", "无显著危险因素", "green"),
                 buildTagItems(compList, "red", "无临床并发症", "green"),
                 logic,
-                buildCvdManagement(level)
+                buildCvdManagement(level),
+                null,
+                null,
+                null,
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of()
         );
     }
 
@@ -261,6 +276,238 @@ public class DiagnosisService {
         return management;
     }
 
+    private DiagnosisSubmitResponse buildObjectivesAndMedicationResult(Map<String, Object> formData) {
+        String name = toString(formData, "name", "患者");
+        int age = toInt(formData, "age");
+        String gender = toString(formData, "genderLabel", toString(formData, "gender", "未填"));
+        String bpSource = toString(formData, "bpSource", "office");
+        String bpSourceLabel = toString(formData, "bpSourceLabel", bpSource);
+        Double sbpInput = toNullableDouble(formData, "sbp");
+        Double dbpInput = toNullableDouble(formData, "dbp");
+        Double egfr = toNullableDouble(formData, "egfr");
+        if (sbpInput == null || dbpInput == null) {
+            throw new BusinessException(400, "请完善血压信息");
+        }
+
+        double sbp = sbpInput;
+        double dbp = dbpInput;
+        String bpNote = "";
+        if ("home".equals(bpSource) || "abpm_day".equals(bpSource) || "abpm_24h".equals(bpSource)) {
+            sbp += 5;
+            dbp += 5;
+            bpNote = "(" + ("home".equals(bpSource) ? "家庭" : "动态") + "血压" + trimZero(sbpInput) + "/" + trimZero(dbpInput) + "换算)";
+        } else if ("abpm_night".equals(bpSource)) {
+            sbp += 10;
+            dbp += 10;
+            bpNote = "(动态夜间血压" + trimZero(sbpInput) + "/" + trimZero(dbpInput) + "换算)";
+        }
+
+        int targetSbp = 140;
+        int targetDbp = 90;
+        String targetReason = "一般高血压患者：<140/90；<130/80(可耐受)";
+        List<String> planList = new ArrayList<>();
+        List<String> warningList = new ArrayList<>();
+        List<String> noteList = new ArrayList<>();
+        List<String> diseaseNames = new ArrayList<>();
+
+        if (hasAnySelection(formData, "comp")) {
+            if (containsAnyToken(formData, "comp", "dementia", "痴呆")) {
+                targetSbp = 150; targetDbp = 90;
+                targetReason = "严重认知障碍/痴呆：<150/90";
+                diseaseNames.add("严重认知障碍/痴呆");
+            } else if (containsAnyToken(formData, "comp", "stroke", "cognitive", "脑卒中", "认知")) {
+                targetSbp = 140; targetDbp = 90;
+                targetReason = "脑卒中(稳定期)/认知障碍：<140/90；<130/80(可耐受)";
+                if (containsAnyToken(formData, "comp", "stroke", "脑卒中")) diseaseNames.add("脑卒中(稳定期)");
+                if (containsAnyToken(formData, "comp", "cognitive", "认知")) diseaseNames.add("认知障碍");
+            }
+        }
+
+        if (hasAnySelection(formData, "comp2")) {
+            if (containsAnyToken(formData, "comp2", "stable", "稳定")) {
+                targetSbp = 140; targetDbp = 90;
+                targetReason = "稳定性冠心病：<140/90；<130/80(可耐受)";
+                planList.add("A、B、C均可，必要时可加用D");
+                diseaseNames.add("稳定性冠心病");
+            }
+            if (containsAnyToken(formData, "comp2", "nstemi", "非st")) {
+                targetSbp = 140; targetDbp = 90;
+                targetReason = "非ST抬高心梗：<140/90；<130/80(可耐受)";
+                planList.add("优选B(β阻滞剂)、C(CCB)");
+                diseaseNames.add("非ST抬高心梗");
+            }
+            if (containsAnyToken(formData, "comp2", "stemi", "st抬高")) {
+                planList.add("ST抬高心梗：优选A(ACEI/ARB)、B(β阻滞剂)");
+                diseaseNames.add("ST抬高心梗");
+            }
+            if (containsAnyToken(formData, "comp2", "lvh", "射血分数", "ef")) {
+                planList.add("合并LVH和射血分数降低可加ANRI(沙库巴曲缬沙坦)");
+                diseaseNames.add("LVH+射血分数降低");
+            }
+        }
+
+        if (hasAnySelection(formData, "comp3")) {
+            if (containsAnyToken(formData, "comp3", "severe", "终末", "进展")) {
+                targetReason = "进展期或终末期心衰：血压不宜过低";
+                warningList.add("进展期或终末期心衰血压不宜过低");
+                diseaseNames.add("进展期/终末期心衰");
+            } else if (containsAnyToken(formData, "comp3", "hfref", "降低型")) {
+                targetSbp = 130; targetDbp = 80;
+                targetReason = "射血分数降低型心衰(HFrEF)：<130/80";
+                planList.add("优选ANRI/A、B、MRA、袢利尿剂(五联)");
+                planList.add("沙库巴曲缬沙坦+β阻滞剂+螺内酯+袢利尿剂");
+                diseaseNames.add("HFrEF");
+            } else if (containsAnyToken(formData, "comp3", "hfpef", "保留型")) {
+                targetSbp = 140; targetDbp = 90;
+                targetReason = "射血分数保留型心衰(HFpEF)：<140/90；<130/80(可耐受)";
+                planList.add("ANRI/ARB、D(利尿剂)、MRA");
+                diseaseNames.add("HFpEF");
+            }
+        }
+
+        if (hasAnySelection(formData, "comp4")) {
+            if (containsAnyToken(formData, "comp4", "pad", "下肢")) {
+                targetSbp = 140; targetDbp = 90;
+                targetReason = "下肢血管病变：<140/90；<130/80(可耐受)";
+                planList.add("优选A类，可联合C、D，必要时加用B");
+                diseaseNames.add("下肢血管病");
+            }
+            if (containsAnyToken(formData, "comp4", "carotid", "颈动脉")) {
+                planList.add("颈动脉狭窄：优选A、C");
+                diseaseNames.add("颈动脉狭窄");
+            }
+            if (containsAnyToken(formData, "comp4", "bilateral", "70%")) {
+                targetReason = "双侧颈动脉狭窄>70%：血压目标放宽";
+                warningList.add("双侧颈动脉狭窄>70%血压目标需放宽，避免脑灌注不足");
+                diseaseNames.add("双侧颈动脉狭窄>70%");
+            }
+        }
+
+        if (hasAnySelection(formData, "comp5")) {
+            if (containsAnyToken(formData, "comp5", "no", "无蛋白", "无蛋白尿")) {
+                targetSbp = 140; targetDbp = 90;
+                targetReason = "CKD无蛋白尿：<140/90；<130/80(可耐受)";
+                noteList.add("易发生夜间高血压，建议动态血压测量");
+                if (egfr != null && egfr >= 20) noteList.add("eGFR≥20建议使用SGLT2i");
+                diseaseNames.add("CKD无蛋白尿");
+            }
+            if (containsAnyToken(formData, "comp5", "pro", "蛋白", "中重度")) {
+                targetSbp = 130; targetDbp = 80;
+                targetReason = "CKD有蛋白尿(中/重度)：>130/80开始降压，建议<130/80，可更低";
+                planList.add("应包括A类(ACEI/ARB)，关注肌酐和血钾");
+                warningList.add("CKD伴蛋白尿需密切监测肾功能和血钾");
+                diseaseNames.add("CKD伴中/重度蛋白尿");
+            }
+        }
+
+        if (hasAnySelection(formData, "comp6")) {
+            if (containsAnyToken(formData, "comp6", "dm_elderly", "老年", "严重chd")) {
+                targetSbp = 140; targetDbp = 90;
+                targetReason = "糖尿病(老年或严重CHD)：可放宽为<140/90";
+                diseaseNames.add("糖尿病(老年/严重CHD)");
+            }
+            if (containsAnyToken(formData, "comp6", "dm", "糖尿病") && !containsAnyToken(formData, "comp6", "dm_elderly", "老年", "严重chd")) {
+                targetSbp = 130; targetDbp = 80;
+                targetReason = "糖尿病：<130/80";
+                planList.add("以A类(ACEI/ARB)为基础，可联用其他(不推荐利尿剂联合选择性β阻滞剂)");
+                planList.add("推荐SGLT2i和GLP-1RA，有适当降压作用");
+                warningList.add("反复低血糖慎用B类(β阻滞剂)");
+                warningList.add("高尿酸慎用D类利尿剂(小剂量)");
+                diseaseNames.add("糖尿病");
+            }
+            if (containsAnyToken(formData, "comp6", "obesity", "肥胖")) {
+                targetSbp = 140; targetDbp = 90;
+                targetReason = "肥胖：<140/90；<130/80(可耐受)";
+                planList.add("A、C；注意B和D的代谢副作用");
+                diseaseNames.add("肥胖");
+            }
+            if (containsAnyToken(formData, "comp6", "metabolic", "代谢")) {
+                planList.add("优选A类，可联用其他，注意代谢副作用");
+                diseaseNames.add("代谢综合征");
+            }
+        }
+
+        if (hasAnySelection(formData, "comp7")) {
+            if (containsAnyToken(formData, "comp7", "cancer", "肿瘤")) {
+                targetSbp = 140; targetDbp = 90;
+                targetReason = "恶性肿瘤：<140/90，合并T2D、CKD<130/80";
+                planList.add("优选A或二氢吡啶C，避免非二氢吡啶类");
+                diseaseNames.add("恶性肿瘤");
+            }
+            if (containsAnyToken(formData, "comp7", "copd")) {
+                planList.add("无需调整治疗方案，必要时可选择β1阻滞剂");
+                warningList.add("COPD不推荐用非选择性β阻滞剂");
+                diseaseNames.add("COPD");
+            }
+            if (containsAnyToken(formData, "comp7", "hyperthyroid", "甲亢")) {
+                planList.add("甲亢：非选择性β阻滞剂");
+                diseaseNames.add("甲亢");
+            }
+            if (containsAnyToken(formData, "comp7", "sle")) {
+                planList.add("SLE：A类(ACEI/ARB)");
+                diseaseNames.add("SLE");
+            }
+            if (containsAnyToken(formData, "comp7", "scleroderma", "硬化")) {
+                planList.add("系统性硬化易发生高血压亚急症/急症，优选ACEI，可联合C或D，避免使用B");
+                warningList.add("系统性硬化症需警惕高血压急症发生");
+                diseaseNames.add("系统性硬化症");
+            }
+            if (containsAnyToken(formData, "comp7", "drug", "药物")) {
+                planList.add("药物引起(来氟米特、环孢素A、他克莫司等)→C类联合其他(注意环孢素浓度)");
+                planList.add("激素、NSAIDS→A、C、D");
+                noteList.add("药物引起的高血压需积极治疗原发病，针对病因选择用药");
+                diseaseNames.add("药物引起的高血压");
+            }
+        }
+
+        if (hasAnySelection(formData, "elderly") || age > 80) {
+            targetSbp = 150;
+            targetDbp = 90;
+            targetReason = "老年人(>80岁)：>150/90开始降压，建议<150/90，可耐受可<140/90";
+            diseaseNames.add("老年人(>80岁)");
+        }
+
+        if (diseaseNames.isEmpty()) {
+            planList.add("优选长效降压药，每日1次");
+            planList.add("可选A(ACEI/ARB)、C(CCB)、D(利尿剂)");
+            diseaseNames.add("无特殊合并症");
+        }
+
+        return new DiagnosisSubmitResponse(
+                "个体化血压管理目标",
+                targetReason,
+                null,
+                null,
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of("国家心血管病中心. 国家基层高血压防治管理指南(2020版)."),
+                null,
+                null,
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                name + "，" + age + "岁，" + gender + "性",
+                "诊室血压：" + trimZero(sbp) + "/" + trimZero(dbp) + " mmHg" + (bpNote.isBlank() ? "" : " " + bpNote),
+                "< " + targetSbp + "/" + targetDbp + " mmHg",
+                buildTagItems(diseaseNames, "purple", "无特殊合并症", "green"),
+                planList,
+                warningList,
+                noteList
+        );
+    }
+
+    private String trimZero(double value) {
+        if (value == (long) value) {
+            return String.valueOf((long) value);
+        }
+        return String.valueOf(value);
+    }
+
     private List<DiagnosisSubmitResponse.TagItem> buildTagItems(List<String> items, String tagType, String emptyText, String emptyType) {
         if (items == null || items.isEmpty()) {
             return List.of(new DiagnosisSubmitResponse.TagItem(emptyText, emptyType));
@@ -270,6 +517,22 @@ public class DiagnosisService {
             result.add(new DiagnosisSubmitResponse.TagItem(item, tagType));
         }
         return result;
+    }
+
+    private boolean containsAnyToken(Map<String, Object> formData, String key, String... tokens) {
+        List<String> values = toStringList(formData, key);
+        if (values.isEmpty() || tokens == null || tokens.length == 0) {
+            return false;
+        }
+        for (String value : values) {
+            String lower = String.valueOf(value).toLowerCase();
+            for (String token : tokens) {
+                if (token != null && !token.isBlank() && lower.contains(token.toLowerCase())) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private boolean hasAnySelection(Map<String, Object> formData, String key) {
