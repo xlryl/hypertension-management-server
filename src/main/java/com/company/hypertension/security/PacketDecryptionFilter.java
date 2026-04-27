@@ -46,6 +46,13 @@ public class PacketDecryptionFilter extends OncePerRequestFilter {
                 return;
             }
 
+            String contentType = request.getContentType();
+            boolean isJson = contentType == null || contentType.contains(MediaType.APPLICATION_JSON_VALUE);
+            if (!isJson || request.getContentLengthLong() == 0) {
+                filterChain.doFilter(request, response);
+                return;
+            }
+
             PacketEnvelope envelope = objectMapper.readValue(request.getInputStream(), PacketEnvelope.class);
             String sessionKey;
             String authHeader = request.getHeader(HttpHeaders.AUTHORIZATION);
